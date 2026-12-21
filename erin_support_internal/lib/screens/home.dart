@@ -1,14 +1,11 @@
 import 'package:flutter/material.dart';
-
 import 'package:erin_support_internal/screens/dashboard.dart';
 import 'package:erin_support_internal/screens/balance.dart';
 import 'package:erin_support_internal/screens/fix.dart';
-
 import 'package:erin_support_internal/widgets/bottomBar.dart';
 import 'package:erin_support_internal/widgets/sideBar.dart';
-
 import 'package:erin_support_internal/others/save.dart';
-import 'package:erin_support_internal/screens/auth/login.dart';
+import 'package:erin_support_internal/screens/auth/agent_login.dart';
 
 // Symphony
 import 'package:erin_support_internal/screens/drawer/symphony/symphony_grace_period.dart';
@@ -40,33 +37,34 @@ class _HomeState extends State<Home> {
 
   String? _brandName;
 
-  final List<Widget> _pages = [
-    const Dashboard(),
-    const Balance(),
-    const Fix(),
-
-    // Walton
-    const WaltonEmiPayment(),
-    const WaltonGracePeriod(),
-    const WaltonLock(),
-    const WaltonUnlock(),
-    const WaltonSaleReplace(),
-    const SaleRecordScreen(),
-
-    // Symphony
-    const SymphonyEmiPayment(),
-    const SymphonyGracePeriod(),
-    const SymphonyLock(),
-    const SymphonyUnlock(),
-    const SymphonySaleReplace(),
-
-    // ZTE
-    const ZTEUnlock(),
-  ];
+  late final List<Widget> _pages;
 
   @override
   void initState() {
     super.initState();
+    _pages = [
+      Dashboard(onCustomerLoaded: _loadBrand),
+      const Balance(),
+      const Fix(),
+
+      // Walton
+      const WaltonEmiPayment(),
+      const WaltonGracePeriod(),
+      const WaltonLock(),
+      const WaltonUnlock(),
+      const WaltonSaleReplace(),
+      const SaleRecordScreen(),
+
+      // Symphony
+      const SymphonyEmiPayment(),
+      const SymphonyGracePeriod(),
+      const SymphonyLock(),
+      const SymphonyUnlock(),
+      const SymphonySaleReplace(),
+
+      // ZTE
+      const ZTEUnlock(),
+    ];
     _loadBrand();
   }
 
@@ -105,7 +103,7 @@ class _HomeState extends State<Home> {
 
     Navigator.pushReplacement(
       context,
-      MaterialPageRoute(builder: (context) => const Login()),
+      MaterialPageRoute(builder: (context) => const AgentLogin()),
     );
   }
 
@@ -121,7 +119,7 @@ class _HomeState extends State<Home> {
                   backgroundColor: const Color(0xFF155dfc),
                   foregroundColor: Colors.white,
                   title: const Text(
-                    'eRin Support',
+                    'eRin SupportDesk',
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   actions: [

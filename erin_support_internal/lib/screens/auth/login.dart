@@ -60,7 +60,7 @@ class _LoginPageState extends State<Login> {
 
                 // Title & Subtitle
                 const Text(
-                  "Erin Support Internal",
+                  "eRin SupportDesk",
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 24,
@@ -210,7 +210,7 @@ class _LoginPageState extends State<Login> {
 
     final body = jsonEncode({
       'customer_id': customerIdController.text.trim(),
-      'app_version': 2,
+      'app_version': 4,
     });
 
     final headers = {

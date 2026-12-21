@@ -51,7 +51,7 @@ class _CustomBottomNavBarState extends State<CustomBottomNavBar> {
                 index: 2,
                 icon: Icons.shield_outlined,
                 selectedIcon: Icons.shield,
-                label: "Fix",
+                label: "Actions",
               ),
             ],
           ),

@@ -39,6 +39,7 @@ dependencies:
   flutter_launcher_icons: ^0.14.4
   crypto: ^3.0.6
   url_launcher: ^6.3.2
+  jwt_decoder: ^2.0.1
 
 flutter_launcher_icons:
   android: true

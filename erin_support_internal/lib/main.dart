@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:erin_support_internal/others/save.dart';
-import 'package:erin_support_internal/screens/auth/login.dart';
+import 'package:erin_support_internal/screens/auth/agent_login.dart';
 import 'package:erin_support_internal/screens/home.dart';
 
 void main() async {
@@ -30,7 +30,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     // return MaterialApp(home: Home());
     return MaterialApp(
-      title: 'Erin Support',
+      title: 'eRin SupportDesk',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         fontFamily: 'Lexend',
@@ -47,11 +47,11 @@ class MyApp extends StatelessWidget {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           } else if (snapshot.hasError) {
-            return Login();
+            return const AgentLogin();
           } else if (snapshot.data == true) {
-            return Home();
+            return const Home();
           } else {
-            return Login();
+            return const AgentLogin();
           }
         },
       ),

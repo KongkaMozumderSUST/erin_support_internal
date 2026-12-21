@@ -1,14 +1,19 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:erin_support_internal/constants/api_constants.dart';
 import 'package:erin_support_internal/models/CustomerModel.dart';
 import 'package:erin_support_internal/others/save.dart';
-import 'package:erin_support_internal/screens/auth/login.dart';
 import 'package:erin_support_internal/widgets/bottomBar.dart';
 import 'package:erin_support_internal/screens/balance.dart';
+import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 class Dashboard extends StatefulWidget {
-  const Dashboard({super.key});
+  final VoidCallback? onCustomerLoaded;
+
+  const Dashboard({super.key, this.onCustomerLoaded});
 
   @override
   State<Dashboard> createState() => _DashboardState();
@@ -16,11 +21,19 @@ class Dashboard extends StatefulWidget {
 
 class _DashboardState extends State<Dashboard> {
   late Future<ApiResponse?> _userFuture;
+  final TextEditingController _customerIdController = TextEditingController();
+  bool _isSearching = false;
 
   @override
   void initState() {
     super.initState();
     _userFuture = Save.getUser();
+  }
+
+  @override
+  void dispose() {
+    _customerIdController.dispose();
+    super.dispose();
   }
 
   @override
@@ -31,16 +44,36 @@ class _DashboardState extends State<Dashboard> {
         future: _userFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(),
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _buildCustomerSearch(),
+                const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ],
             );
           } else if (snapshot.hasError) {
-            return Center(
-              child: Text("Error: ${snapshot.error}"),
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _buildCustomerSearch(),
+                Center(child: Text("Error: ${snapshot.error}")),
+              ],
             );
           } else if (!snapshot.hasData || snapshot.data?.data == null) {
-            return const Center(
-              child: Text("No user data found."),
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _buildCustomerSearch(),
+                const SizedBox(height: 32),
+                const Center(
+                  child: Text(
+                    "Search for a customer ID to view their profile.",
+                  ),
+                ),
+              ],
             );
           }
 
@@ -66,16 +99,12 @@ class _DashboardState extends State<Dashboard> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              _buildCustomerSearch(),
+              const SizedBox(height: 20),
               // ============================================================
               // PROFILE HEADER
               // ============================================================
-              _buildProfileHeader(
-                customer,
-                profee,
-                cib,
-                tcsa,
-                data.status,
-              ),
+              _buildProfileHeader(customer, profee, cib, tcsa, data.status),
 
               const SizedBox(height: 20),
 
@@ -88,13 +117,11 @@ class _DashboardState extends State<Dashboard> {
                   Expanded(
                     child: _buildOverviewCard(
                       title: "CURRENT LOAN",
-                      mainValue:
-                      product?.model ?? product?.phoneName ?? 'N/A',
+                      mainValue: product?.model ?? product?.phoneName ?? 'N/A',
                       subtitle:
-                      "EMI: ${emiPayable?.monthlyAmount != null ? 'BDT ${emiPayable?.monthlyAmount}' : 'N/A'}",
-                      accountInfo:
-                      loanCreation?.emicollectionAc != null
-                          ? "Acc: ${loanCreation?.emicollectionAc}"
+                          "EMI: ${emiPayable?.monthlyAmount != null ? 'BDT ${emiPayable?.monthlyAmount}' : 'N/A'}",
+                      accountInfo: loanCreation?.emicollectionAc != null
+                          ? "Bank A/C: ${loanCreation?.emicollectionAc}"
                           : "Acc: N/A",
                     ),
                   ),
@@ -106,58 +133,31 @@ class _DashboardState extends State<Dashboard> {
               // ============================================================
               // SUPPORT SECTION
               // ============================================================
-              const Text(
-                "SUPPORT & FINANCIALS",
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF64748B),
-                  letterSpacing: 0.8,
-                ),
-              ),
-
-              const SizedBox(height: 12),
 
               Container(
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: const Color(0xFFE2E8F0),
-                  ),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
                 child: Column(
                   children: [
                     // ======================================================
                     // GENERAL & SESSION INFO
                     // ======================================================
+
                     _buildPreferenceTile(
                       icon: Icons.info_outline,
                       title: "General & Session Info",
                       subtitle:
-                      "Application ID: ${data.applicationId ?? 'N/A'}",
+                          "Application ID: ${data.applicationId ?? 'N/A'}",
                       onTap: () {
-                        _showDetailsBottomSheet(
-                          "General & Session Info",
-                          [
-                            _buildRow(
-                              "Application ID",
-                              data.applicationId,
-                            ),
-                            _buildRow(
-                              "User Ref No",
-                              data.userRefNo,
-                            ),
-                            _buildRow(
-                              "Bank ID",
-                              data.bankId,
-                            ),
-                            _buildRow(
-                              "Created At",
-                              data.createdAt,
-                            ),
-                          ],
-                        );
+                        _showDetailsBottomSheet("General & Session Info", [
+                          _buildRow("Application ID", data.applicationId),
+                          _buildRow("User Ref No", data.userRefNo),
+
+                          _buildRow("Created At", data.createdAt),
+                        ]);
                       },
                     ),
 
@@ -168,58 +168,42 @@ class _DashboardState extends State<Dashboard> {
                     // ======================================================
                     _buildPreferenceTile(
                       icon: Icons.account_balance_wallet_outlined,
-                      title: "Financials & Down Payment",
-                      subtitle:
-                      downPayment?.totalDownPayment != null
+                      title: "Loan & Financial Terms",
+                      subtitle: downPayment?.totalDownPayment != null
                           ? "Total DP: ${downPayment?.totalDownPayment}"
                           : "View breakdown & charges",
                       onTap: () {
-                        _showDetailsBottomSheet(
-                          "Financials & Down Payment",
-                          [
-                            _buildRow(
-                              "Down Payment",
-                              downPayment?.downPayment,
-                            ),
-                            _buildRow(
-                              "Processing Fee",
-                              downPayment?.processingFee,
-                            ),
-                            _buildRow(
-                              "CIB Charge",
-                              downPayment?.cibCharge,
-                            ),
-                            _buildRow(
-                              "Total Down Payment",
-                              downPayment?.totalDownPayment,
-                            ),
+                        _showDetailsBottomSheet("Loan & Financial Terms", [
+                          _buildRow("Down Payment", downPayment?.downPayment),
+                          _buildRow(
+                            "Processing Fee",
+                            downPayment?.processingFee,
+                          ),
+                          _buildRow("CIB Charge", downPayment?.cibCharge),
+                          _buildRow(
+                            "Total Down Payment",
+                            downPayment?.totalDownPayment,
+                          ),
 
-                            _buildDivider(),
+                          _buildDivider(),
 
-                            _buildRow(
-                              "EMI Duration",
-                              emiPayable?.emiDuration,
-                            ),
-                            _buildRow(
-                              "Initial Amount",
-                              emiPayable?.initialAmount,
-                            ),
-                            _buildRow(
-                              "Total Amount",
-                              emiPayable?.totalAmount,
-                            ),
-                            _buildRow(
-                              "Interest Rate",
-                              emiPayable?.interestRate != null
-                                  ? "${emiPayable?.interestRate}%"
-                                  : 'N/A',
-                            ),
-                            _buildRow(
-                              "Monthly Amount",
-                              emiPayable?.monthlyAmount,
-                            ),
-                          ],
-                        );
+                          _buildRow("EMI Duration", emiPayable?.emiDuration),
+                          _buildRow(
+                            "Initial Amount",
+                            emiPayable?.initialAmount,
+                          ),
+                          _buildRow("Total Amount", emiPayable?.totalAmount),
+                          _buildRow(
+                            "Interest Rate",
+                            emiPayable?.interestRate != null
+                                ? "${emiPayable?.interestRate}%"
+                                : 'N/A',
+                          ),
+                          _buildRow(
+                            "Monthly Amount",
+                            emiPayable?.monthlyAmount,
+                          ),
+                        ]);
                       },
                     ),
 
@@ -230,114 +214,111 @@ class _DashboardState extends State<Dashboard> {
                     // ======================================================
                     _buildPreferenceTile(
                       icon: Icons.calendar_today_outlined,
-                      title: "EMI Schedule List",
+                      title: "EMI Installments",
                       subtitle:
-                      "${emiSchedules?.length ?? 0} schedules available",
+                          "${emiSchedules?.length ?? 0} schedules available",
                       onTap: () {
                         _showDetailsBottomSheet(
-                          "EMI Schedule",
-                          emiSchedules != null &&
-                              emiSchedules.isNotEmpty
+                          "EMI Installments",
+                          emiSchedules != null && emiSchedules.isNotEmpty
                               ? emiSchedules
-                              .map(
-                                (schedule) => Container(
-                              margin: const EdgeInsets.symmetric(
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius:
-                                BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: Colors.grey.shade200,
-                                ),
-                              ),
-                              child: ListTile(
-                                contentPadding:
-                                const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 4,
-                                ),
-                                leading: CircleAvatar(
-                                  backgroundColor:
-                                  Colors.blue.shade50,
-                                  child: Text(
-                                    "${schedule.scheduleNumber ?? ''}",
-                                    style: const TextStyle(
-                                      color: Colors.blueAccent,
-                                      fontWeight:
-                                      FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                  "Date: ${schedule.scheduleDate ?? 'N/A'}",
-                                  style: const TextStyle(
-                                    fontWeight:
-                                    FontWeight.w600,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  "Amount: ${schedule.emiAmount ?? 'N/A'}",
-                                  style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                trailing: Container(
-                                  padding:
-                                  const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: schedule.status
-                                        ?.toLowerCase() ==
-                                        'paid'
-                                        ? Colors.green.shade50
-                                        : Colors.orange.shade50,
-                                    borderRadius:
-                                    BorderRadius.circular(20),
-                                    border: Border.all(
-                                      color: schedule.status
-                                          ?.toLowerCase() ==
-                                          'paid'
-                                          ? Colors.green.shade300
-                                          : Colors.orange.shade300,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    schedule.status ?? 'unpaid',
-                                    style: TextStyle(
-                                      color: schedule.status
-                                          ?.toLowerCase() ==
-                                          'paid'
-                                          ? Colors.green.shade700
-                                          : Colors.orange.shade800,
-                                      fontWeight:
-                                      FontWeight.w600,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          )
-                              .toList()
+                                    .map(
+                                      (schedule) => Container(
+                                        margin: const EdgeInsets.symmetric(
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border: Border.all(
+                                            color: Colors.grey.shade200,
+                                          ),
+                                        ),
+                                        child: ListTile(
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 16,
+                                                vertical: 4,
+                                              ),
+                                          leading: CircleAvatar(
+                                            backgroundColor:
+                                                Colors.blue.shade50,
+                                            child: Text(
+                                              "${schedule.scheduleNumber ?? ''}",
+                                              style: const TextStyle(
+                                                color: Colors.blueAccent,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ),
+                                          title: Text(
+                                            "Date: ${schedule.scheduleDate ?? 'N/A'}",
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                          subtitle: Text(
+                                            "Amount: ${schedule.emiAmount ?? 'N/A'}",
+                                            style: TextStyle(
+                                              color: Colors.grey.shade600,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                          trailing: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color:
+                                                  schedule.status
+                                                          ?.toLowerCase() ==
+                                                      'paid'
+                                                  ? Colors.green.shade50
+                                                  : Colors.orange.shade50,
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
+                                              border: Border.all(
+                                                color:
+                                                    schedule.status
+                                                            ?.toLowerCase() ==
+                                                        'paid'
+                                                    ? Colors.green.shade300
+                                                    : Colors.orange.shade300,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              schedule.status ?? 'unpaid',
+                                              style: TextStyle(
+                                                color:
+                                                    schedule.status
+                                                            ?.toLowerCase() ==
+                                                        'paid'
+                                                    ? Colors.green.shade700
+                                                    : Colors.orange.shade800,
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                    .toList()
                               : [
-                            const Center(
-                              child: Padding(
-                                padding: EdgeInsets.all(20),
-                                child: Text(
-                                  "No EMI schedule found.",
-                                  style: TextStyle(
-                                    color: Colors.grey,
+                                  const Center(
+                                    child: Padding(
+                                      padding: EdgeInsets.all(20),
+                                      child: Text(
+                                        "No EMI schedule found.",
+                                        style: TextStyle(color: Colors.grey),
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                            ),
-                          ],
+                                ],
                         );
                       },
                     ),
@@ -366,9 +347,7 @@ class _DashboardState extends State<Dashboard> {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: const Color(0xFFE2E8F0),
-                  ),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
                 child: Column(
                   children: [
@@ -377,149 +356,110 @@ class _DashboardState extends State<Dashboard> {
                     // ======================================================
                     _buildPreferenceTile(
                       icon: Icons.account_balance_wallet_outlined,
-                      title: "Loan Creation Details",
+                      title: "Loan & Financial Terms",
                       subtitle:
-                      "${loanCreation?.statusdescription ?? 'Active'} • ${emiPayable?.emiDuration ?? 'N/A'} • ${emiPayable?.totalAmount != null ? 'BDT ${emiPayable?.totalAmount}' : 'N/A'}",
+                          "${loanCreation?.statusdescription ?? 'Active'} • ${emiPayable?.emiDuration ?? 'N/A'} • ${emiPayable?.totalAmount != null ? 'BDT ${emiPayable?.totalAmount}' : 'N/A'}",
                       onTap: () {
-                        _showDetailsBottomSheet(
-                          "Loan Creation Details",
-                          [
-                            _buildRow(
-                              "Status Code",
-                              loanCreation?.statuscode,
+                        _showDetailsBottomSheet("Loan Creation Details", [
+                          // COPYABLE
+                          _buildCopyRow(
+                            "Loan Account No",
+                            loanCreation?.loanaccno,
+                          ),
+
+                          _buildRow("Branch", loanCreation?.brn),
+
+                          _buildRow("Currency", loanCreation?.ccy),
+
+                          _buildRow(
+                            "Amount Financed",
+                            loanCreation?.amtfinanced,
+                          ),
+
+                          _buildRow("Value Date", loanCreation?.valdt),
+
+                          _buildRow("Maturity Date", loanCreation?.matdt),
+
+                          // COPYABLE
+                          _buildCopyRow(
+                            "Account No",
+                            loanCreation?.emicollectionAc,
+                          ),
+
+                          const SizedBox(height: 12),
+
+                          const Text(
+                            "LOAN SCHEDULE",
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF64748B),
+                              letterSpacing: 0.8,
                             ),
+                          ),
 
-                            _buildRow(
-                              "Status Description",
-                              loanCreation?.statusdescription,
-                            ),
-
-                            // COPYABLE
-                            _buildCopyRow(
-                              "Loan Account No",
-                              loanCreation?.loanaccno,
-                            ),
-
-                            _buildRow(
-                              "Branch",
-                              loanCreation?.brn,
-                            ),
-
-                            _buildRow(
-                              "Currency",
-                              loanCreation?.ccy,
-                            ),
-
-                            _buildRow(
-                              "Amount Financed",
-                              loanCreation?.amtfinanced,
-                            ),
-
-                            _buildRow(
-                              "Value Date",
-                              loanCreation?.valdt,
-                            ),
-
-                            _buildRow(
-                              "Maturity Date",
-                              loanCreation?.matdt,
-                            ),
-
-                            // COPYABLE
-                            _buildCopyRow(
-                              "EMI Collection AC",
-                              loanCreation?.emicollectionAc,
-                            ),
-
-                            const SizedBox(height: 12),
-
-                            const Text(
-                              "LOAN SCHEDULE",
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF64748B),
-                                letterSpacing: 0.8,
-                              ),
-                            ),
-
-                            if (loanSchedule != null &&
-                                loanSchedule.isNotEmpty)
-                              ...loanSchedule.map(
-                                    (schedule) => Container(
-                                  margin:
-                                  const EdgeInsets.symmetric(
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius:
-                                    BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: const Color(0xFFE2E8F0),
-                                    ),
-                                  ),
-                                  child: ListTile(
-                                    contentPadding:
-                                    const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 8,
-                                    ),
-                                    leading: CircleAvatar(
-                                      backgroundColor:
-                                      const Color(0xFFEFF6FF),
-                                      child: Text(
-                                        "${schedule.scheduleNumber ?? ''}",
-                                        style: const TextStyle(
-                                          color: Color(0xFF2563EB),
-                                          fontWeight:
-                                          FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                    title: Text(
-                                      "Date: ${schedule.scheduleDate ?? 'N/A'}",
-                                      style: const TextStyle(
-                                        fontWeight:
-                                        FontWeight.bold,
-                                        fontSize: 14,
-                                        color: Color(0xFF0F172A),
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      "Amount: ${schedule.emiAmount ?? 'N/A'}",
-                                      style: const TextStyle(
-                                        color: Color(0xFF64748B),
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            else
-                              Container(
-                                padding:
-                                const EdgeInsets.all(20),
+                          if (loanSchedule != null && loanSchedule.isNotEmpty)
+                            ...loanSchedule.map(
+                              (schedule) => Container(
+                                margin: const EdgeInsets.symmetric(vertical: 6),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
-                                  borderRadius:
-                                  BorderRadius.circular(16),
+                                  borderRadius: BorderRadius.circular(16),
                                   border: Border.all(
-                                    color:
-                                    const Color(0xFFE2E8F0),
+                                    color: const Color(0xFFE2E8F0),
                                   ),
                                 ),
-                                child: const Center(
-                                  child: Text(
-                                    "No loan schedule found.",
-                                    style: TextStyle(
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 8,
+                                  ),
+                                  leading: CircleAvatar(
+                                    backgroundColor: const Color(0xFFEFF6FF),
+                                    child: Text(
+                                      "${schedule.scheduleNumber ?? ''}",
+                                      style: const TextStyle(
+                                        color: Color(0xFF2563EB),
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                  title: Text(
+                                    "Date: ${schedule.scheduleDate ?? 'N/A'}",
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                      color: Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    "Amount: ${schedule.emiAmount ?? 'N/A'}",
+                                    style: const TextStyle(
                                       color: Color(0xFF64748B),
+                                      fontSize: 13,
                                     ),
                                   ),
                                 ),
                               ),
-                          ],
-                        );
+                            )
+                          else
+                            Container(
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: const Center(
+                                child: Text(
+                                  "No loan schedule found.",
+                                  style: TextStyle(color: Color(0xFF64748B)),
+                                ),
+                              ),
+                            ),
+                        ]);
                       },
                     ),
 
@@ -531,65 +471,30 @@ class _DashboardState extends State<Dashboard> {
                     _buildPreferenceTile(
                       icon: Icons.person_outline,
                       title: "Customer Information",
-                      subtitle:
-                      customer?.phone ??
-                          'View personal profile info',
+                      subtitle: customer?.phone ?? 'View personal profile info',
                       onTap: () {
-                        _showDetailsBottomSheet(
-                          "Customer Information",
-                          [
-                            // COPYABLE PHONE
-                            _buildCopyRow(
-                              "Phone",
-                              customer?.phone,
-                            ),
+                        _showDetailsBottomSheet("Customer Information", [
+                          // COPYABLE PHONE
+                          _buildCopyRow("Phone", customer?.phone),
 
-                            _buildRow(
-                              "Email",
-                              customer?.email,
-                            ),
+                          _buildRow("Email", customer?.email),
 
-                            _buildRow(
-                              "Father's Name",
-                              customer?.fatherName,
-                            ),
+                          _buildRow("Father's Name", customer?.fatherName),
 
-                            _buildRow(
-                              "Mother's Name",
-                              customer?.motherName,
-                            ),
+                          _buildRow("Mother's Name", customer?.motherName),
 
-                            _buildRow(
-                              "Gender",
-                              customer?.gender,
-                            ),
+                          _buildRow("Gender", customer?.gender),
 
-                            _buildRow(
-                              "DOB",
-                              customer?.dob,
-                            ),
+                          _buildRow("DOB", customer?.dob),
 
-                            _buildRow(
-                              "Marital Status",
-                              customer?.maritalStatus,
-                            ),
+                          _buildRow("Marital Status", customer?.maritalStatus),
 
-                            _buildRow(
-                              "Education",
-                              customer?.highestEducation,
-                            ),
+                          _buildRow("Education", customer?.highestEducation),
 
-                            _buildRow(
-                              "Religion",
-                              customer?.religion,
-                            ),
+                          _buildRow("Religion", customer?.religion),
 
-                            _buildRow(
-                              "Have Children",
-                              customer?.haveChildren,
-                            ),
-                          ],
-                        );
+                          _buildRow("Have Children", customer?.haveChildren),
+                        ]);
                       },
                     ),
 
@@ -600,82 +505,43 @@ class _DashboardState extends State<Dashboard> {
                     // ======================================================
                     _buildPreferenceTile(
                       icon: Icons.support_agent_outlined,
-                      title: "Retailer Information",
-                      subtitle:
-                      rmInfo?.isAssisted == "true"
+                      title: "DMS & RM Details",
+                      subtitle: rmInfo?.isAssisted == "true"
                           ? "Assisted by ${rmInfo?.assistedName ?? 'N/A'}"
                           : "View relationship manager information",
                       onTap: () {
-                        _showDetailsBottomSheet(
-                          "Retailer Information",
-                          [
-                            _buildRow(
-                              "Self",
-                              rmInfo?.isSelf,
-                            ),
+                        _showDetailsBottomSheet("Retailer Information", [
+                          _buildRow("Employee ID", rmInfo?.dblEmployeeId),
 
-                            _buildRow(
-                              "Dhaka Bank",
-                              rmInfo?.isDhakaBank,
-                            ),
+                          _buildRow("Employee Name", rmInfo?.employeeName),
 
-                            _buildRow(
-                              "Assisted",
-                              rmInfo?.isAssisted,
-                            ),
+                          // COPYABLE
+                          _buildPhoneRow(
+                            "Employee Mobile",
+                            rmInfo?.employeeMobileNumber,
+                          ),
 
-                            _buildDivider(),
+                          _buildDivider(),
 
-                            _buildRow(
-                              "Employee ID",
-                              rmInfo?.dblEmployeeId,
-                            ),
+                          _buildRow("Assisted Name", rmInfo?.assistedName),
 
-                            _buildRow(
-                              "Employee Name",
-                              rmInfo?.employeeName,
-                            ),
+                          // COPYABLE
+                          _buildPhoneRow(
+                            "Assisted Mobile",
+                            rmInfo?.assistedMobileNumber,
+                          ),
 
-                            // COPYABLE
-                            _buildPhoneRow(
-                              "Employee Mobile",
-                              rmInfo?.employeeMobileNumber,
-                            ),
+                          _buildRow(
+                            "Organization",
+                            rmInfo?.assistedOrganizationName,
+                          ),
 
-                            _buildDivider(),
+                          _buildRow("DMS ID", rmInfo?.assistedDmsId),
 
-                            _buildRow(
-                              "Assisted Name",
-                              rmInfo?.assistedName,
-                            ),
+                          _buildRow("DMS Name", rmInfo?.assistedDmsName),
 
-                            // COPYABLE
-                            _buildPhoneRow(
-                              "Assisted Mobile",
-                              rmInfo?.assistedMobileNumber,
-                            ),
-
-                            _buildRow(
-                              "Organization",
-                              rmInfo?.assistedOrganizationName,
-                            ),
-
-                            _buildRow(
-                              "DMS ID",
-                              rmInfo?.assistedDmsId,
-                            ),
-
-                            _buildRow(
-                              "DMS Name",
-                              rmInfo?.assistedDmsName,
-                            ),
-
-                            _buildRow(
-                              "DMS Address",
-                              rmInfo?.assistedDmsAddress,
-                            ),
-                          ],
-                        );
+                          _buildRow("DMS Address", rmInfo?.assistedDmsAddress),
+                        ]);
                       },
                     ),
 
@@ -686,47 +552,28 @@ class _DashboardState extends State<Dashboard> {
                     // ======================================================
                     _buildPreferenceTile(
                       icon: Icons.phone_android_outlined,
-                      title: "Product Details",
-                      subtitle:
-                      product?.phoneName ??
-                          'View product & specifications',
+                      title: "Product Information",
+                      subtitle: product?.phoneName ?? 'Product Information',
                       onTap: () {
-                        _showDetailsBottomSheet(
-                          "Product Details",
-                          [
-                            _buildRow(
-                              "Phone Name",
-                              product?.phoneName,
-                            ),
+                        _showDetailsBottomSheet("Product Details", [
+                          _buildRow("Phone Name", product?.phoneName),
 
-                            _buildRow(
-                              "Model",
-                              product?.model,
-                            ),
+                          _buildRow("Model", product?.model),
 
-                            _buildRow(
-                              "Product Identity",
-                              product?.productIdentity,
-                            ),
+                          _buildRow(
+                            "Product Identity",
+                            product?.productIdentity,
+                          ),
 
-                            _buildRow(
-                              "Brand Name",
-                              product?.brandName,
-                            ),
+                          _buildRow("Brand Name", product?.brandName),
 
-                            _buildRow(
-                              "Stock Status",
-                              product?.stockStatus,
-                            ),
+                          _buildRow("Stock Status", product?.stockStatus),
 
-                            _buildRow(
-                              "Description",
-                              product?.description != null
-                                  ? "Available"
-                                  : "N/A",
-                            ),
-                          ],
-                        );
+                          _buildRow(
+                            "Description",
+                            product?.description != null ? "Available" : "N/A",
+                          ),
+                        ]);
                       },
                     ),
 
@@ -737,62 +584,18 @@ class _DashboardState extends State<Dashboard> {
                     // ======================================================
                     _buildPreferenceTile(
                       icon: Icons.store_outlined,
-                      title: "DMS & MDM Info",
-                      subtitle:
-                      dms?.storeName ??
-                          'View store & device binding',
+                      title: "MDM Security Info",
+                      subtitle: dms?.storeName ?? 'View store & device binding',
                       onTap: () {
-                        _showDetailsBottomSheet(
-                          "DMS & MDM Info",
-                          [
-                            _buildRow(
-                              "DMS ID",
-                              dms?.dmsId,
-                            ),
+                        _showDetailsBottomSheet("MDM Security Info", [
+                          _buildRow("MDM Customer ID", mdm?.customerId),
 
-                            _buildRow(
-                              "Store Name",
-                              dms?.storeName,
-                            ),
+                          _buildRow("IMEI 1", mdm?.imei1),
 
-                            _buildRow(
-                              "TCSA Name",
-                              dms?.tcsaName,
-                            ),
+                          _buildRow("IMEI 2", mdm?.imei2),
 
-                            _buildRow(
-                              "Partner",
-                              dms?.partner,
-                            ),
-
-                            _buildRow(
-                              "Category",
-                              dms?.category,
-                            ),
-
-                            _buildDivider(),
-
-                            _buildRow(
-                              "MDM Customer ID",
-                              mdm?.customerId,
-                            ),
-
-                            _buildRow(
-                              "IMEI 1",
-                              mdm?.imei1,
-                            ),
-
-                            _buildRow(
-                              "IMEI 2",
-                              mdm?.imei2,
-                            ),
-
-                            _buildRow(
-                              "MDM Down Payment",
-                              mdm?.downPayment,
-                            ),
-                          ],
-                        );
+                          _buildRow("MDM Down Payment", mdm?.downPayment),
+                        ]);
                       },
                     ),
                   ],
@@ -807,10 +610,7 @@ class _DashboardState extends State<Dashboard> {
               const Center(
                 child: Text(
                   "Erin Support v1.0.0",
-                  style: TextStyle(
-                    color: Color(0xFF94A3B8),
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
                 ),
               ),
 
@@ -822,31 +622,143 @@ class _DashboardState extends State<Dashboard> {
     );
   }
 
+  Widget _buildCustomerSearch() {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.025),
+            blurRadius: 12,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _customerIdController,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _searchCustomer(),
+            decoration: InputDecoration(
+              labelText: 'Customer ID',
+              hintText: 'Enter customer ID',
+              prefixIcon: const Icon(Icons.badge_outlined),
+              suffixIcon: IconButton(
+                tooltip: 'Search ID',
+                onPressed: _isSearching ? null : _searchCustomer,
+                icon: _isSearching
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Color(0xFF155DFC),
+                        ),
+                      )
+                    : const Icon(Icons.search),
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: Color(0xFF155DFC),
+                  width: 1.5,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _searchCustomer() async {
+    final customerId = _customerIdController.text.trim();
+    if (customerId.isEmpty) {
+      _showSearchMessage('Customer ID is required');
+      return;
+    }
+
+    setState(() {
+      _isSearching = true;
+    });
+
+    try {
+      final response = await http.post(
+        Uri.parse('$BaseURL/auth/support_login'),
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({'customer_id': customerId, 'app_version': 4}),
+      );
+
+      if (response.statusCode != 200) {
+        _showSearchMessage('Search failed: ${response.statusCode}');
+        return;
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        _showSearchMessage('Search failed: invalid server response');
+        return;
+      }
+
+      final apiResponse = ApiResponse.fromMap(decoded);
+      if (apiResponse.success != true || apiResponse.data == null) {
+        _showSearchMessage(apiResponse.message ?? 'Customer not found');
+        return;
+      }
+
+      await Save.saveUser(apiResponse);
+      if (!mounted) return;
+      setState(() {
+        _userFuture = Future.value(apiResponse);
+      });
+      widget.onCustomerLoaded?.call();
+    } on Exception catch (error) {
+      _showSearchMessage('Search failed: $error');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSearching = false;
+        });
+      }
+    }
+  }
+
+  void _showSearchMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+  }
+
   // ========================================================================
   // COPY TO CLIPBOARD
   // ========================================================================
 
-  Future<void> _copyToClipboard(
-      String? value,
-      String label,
-      ) async {
+  Future<void> _copyToClipboard(String? value, String label) async {
     if (value == null || value.trim().isEmpty) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$label not available'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$label not available')));
 
       return;
     }
 
-    await Clipboard.setData(
-      ClipboardData(
-        text: value.trim(),
-      ),
-    );
+    await Clipboard.setData(ClipboardData(text: value.trim()));
 
     if (!mounted) return;
 
@@ -865,19 +777,14 @@ class _DashboardState extends State<Dashboard> {
   Future<void> _openWhatsApp(String? phone) async {
     if (phone == null || phone.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("No phone number available"),
-        ),
+        const SnackBar(content: Text("No phone number available")),
       );
 
       return;
     }
 
     // Remove spaces, +, -, brackets, etc.
-    String number = phone.replaceAll(
-      RegExp(r'[^\d]'),
-      '',
-    );
+    String number = phone.replaceAll(RegExp(r'[^\d]'), '');
 
     // Bangladesh number handling
     // 017XXXXXXXX -> 88017XXXXXXXX
@@ -885,9 +792,7 @@ class _DashboardState extends State<Dashboard> {
       number = '88$number';
     }
 
-    final Uri whatsappUrl = Uri.parse(
-      'https://wa.me/$number',
-    );
+    final Uri whatsappUrl = Uri.parse('https://wa.me/$number');
 
     try {
       final launched = await launchUrl(
@@ -897,18 +802,14 @@ class _DashboardState extends State<Dashboard> {
 
       if (!launched && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Could not open WhatsApp"),
-          ),
+          const SnackBar(content: Text("Could not open WhatsApp")),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Could not open WhatsApp: $e"),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text("Could not open WhatsApp: $e")));
       }
     }
   }
@@ -917,18 +818,13 @@ class _DashboardState extends State<Dashboard> {
   // DETAILS BOTTOM SHEET
   // ========================================================================
 
-  void _showDetailsBottomSheet(
-      String title,
-      List<Widget> children,
-      ) {
+  void _showDetailsBottomSheet(String title, List<Widget> children) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(24),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (context) => DraggableScrollableSheet(
         initialChildSize: 0.65,
@@ -949,15 +845,9 @@ class _DashboardState extends State<Dashboard> {
             ),
 
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                20,
-                16,
-                20,
-                12,
-              ),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
               child: Row(
-                mainAxisAlignment:
-                MainAxisAlignment.spaceBetween,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
                     title,
@@ -995,20 +885,13 @@ class _DashboardState extends State<Dashboard> {
   // COPYABLE ROW
   // ========================================================================
 
-  Widget _buildCopyRow(
-      String label,
-      String? value,
-      ) {
-    final hasValue =
-        value != null && value.trim().isNotEmpty;
+  Widget _buildCopyRow(String label, String? value) {
+    final hasValue = value != null && value.trim().isNotEmpty;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        vertical: 8.0,
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 8.0),
       child: Row(
-        crossAxisAlignment:
-        CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             flex: 2,
@@ -1032,7 +915,7 @@ class _DashboardState extends State<Dashboard> {
                     style: const TextStyle(
                       fontWeight: FontWeight.w600,
                       color: Color(0xFF0F172A),
-                      fontSize: 13,
+                      fontSize: 10,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -1041,10 +924,7 @@ class _DashboardState extends State<Dashboard> {
                 if (hasValue)
                   IconButton(
                     onPressed: () {
-                      _copyToClipboard(
-                        value,
-                        label,
-                      );
+                      _copyToClipboard(value, label);
                     },
                     icon: const Icon(
                       Icons.copy_outlined,
@@ -1053,8 +933,7 @@ class _DashboardState extends State<Dashboard> {
                     ),
                     tooltip: 'Copy $label',
                     padding: EdgeInsets.zero,
-                    constraints:
-                    const BoxConstraints(),
+                    constraints: const BoxConstraints(),
                   ),
               ],
             ),
@@ -1068,20 +947,13 @@ class _DashboardState extends State<Dashboard> {
   // PHONE ROW
   // ========================================================================
 
-  Widget _buildPhoneRow(
-      String label,
-      String? value,
-      ) {
-    final hasPhone =
-        value != null && value.trim().isNotEmpty;
+  Widget _buildPhoneRow(String label, String? value) {
+    final hasPhone = value != null && value.trim().isNotEmpty;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        vertical: 8.0,
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 8.0),
       child: Row(
-        crossAxisAlignment:
-        CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             flex: 2,
@@ -1101,14 +973,11 @@ class _DashboardState extends State<Dashboard> {
               children: [
                 Expanded(
                   child: InkWell(
-                    onTap: hasPhone
-                        ? () => _openWhatsApp(value)
-                        : null,
+                    onTap: hasPhone ? () => _openWhatsApp(value) : null,
                     child: Text(
                       hasPhone ? value! : 'N/A',
                       style: TextStyle(
-                        fontWeight:
-                        FontWeight.w600,
+                        fontWeight: FontWeight.w600,
                         color: hasPhone
                             ? const Color(0xFF16A34A)
                             : const Color(0xFF0F172A),
@@ -1121,10 +990,7 @@ class _DashboardState extends State<Dashboard> {
                 if (hasPhone)
                   IconButton(
                     onPressed: () {
-                      _copyToClipboard(
-                        value,
-                        label,
-                      );
+                      _copyToClipboard(value, label);
                     },
                     icon: const Icon(
                       Icons.copy_outlined,
@@ -1133,16 +999,11 @@ class _DashboardState extends State<Dashboard> {
                     ),
                     tooltip: 'Copy $label',
                     padding: EdgeInsets.zero,
-                    constraints:
-                    const BoxConstraints(),
+                    constraints: const BoxConstraints(),
                   ),
 
                 if (hasPhone)
-                  const Icon(
-                    Icons.chat,
-                    size: 17,
-                    color: Color(0xFF16A34A),
-                  ),
+                  const Icon(Icons.chat, size: 17, color: Color(0xFF16A34A)),
               ],
             ),
           ),
@@ -1156,105 +1017,76 @@ class _DashboardState extends State<Dashboard> {
   // ========================================================================
 
   Widget _buildProfileHeader(
-      CustomerInfo? customer,
-      String? profee,
-      String cib,
-      String tcsa,
-      String? status,
-      ) {
-    final bool isProfeeTrue =
-        profee?.toLowerCase() == 'true' ||
-            profee == '1';
+    CustomerInfo? customer,
+    String? profee,
+    String cib,
+    String tcsa,
+    String? status,
+  ) {
+    final bool isProfeeTrue = profee?.toLowerCase() == 'true' || profee == '1';
 
-    final bool isCibTrue =
-        cib.toLowerCase() == 'true' ||
-            cib == '1';
+    final bool isCibTrue = cib.toLowerCase() == 'true' || cib == '1';
 
-    final bool isTcsaTrue =
-        tcsa.toLowerCase() == 'true' ||
-            tcsa == '1';
+    final bool isTcsaTrue = tcsa.toLowerCase() == 'true' || tcsa == '1';
 
     Color getStatusColor(bool value) {
-      return value
-          ? Colors.green.shade700
-          : Colors.red.shade700;
+      return value ? Colors.green.shade700 : Colors.red.shade700;
     }
 
     final bool hasPhone =
-        customer?.phone != null &&
-            customer!.phone!.trim().isNotEmpty;
+        customer?.phone != null && customer!.phone!.trim().isNotEmpty;
 
     return Column(
-      crossAxisAlignment:
-      CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 2),
 
         // ================================================================
         // CUSTOMER HEADER CARD
         // ================================================================
-
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: const Color(0xFF155dfc),
-            borderRadius:
-            BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(20),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFF000080)
-                    .withOpacity(0.3),
+                color: const Color(0xFF000080).withOpacity(0.3),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),
             ],
           ),
           child: Column(
-            crossAxisAlignment:
-            CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // ==========================================================
               // CUSTOMER INFORMATION
               // ==========================================================
-
               Container(
-                padding:
-                const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color:
-                  Colors.white.withOpacity(0.1),
-                  borderRadius:
-                  BorderRadius.circular(14),
+                  color: Colors.white.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
                   children: [
                     // Profile Image
                     CircleAvatar(
                       radius: 24,
-                      backgroundColor:
-                      Colors.white,
+                      backgroundColor: Colors.white,
                       backgroundImage:
-                      (customer?.image !=
-                          null &&
-                          customer!
-                              .image!
-                              .isNotEmpty)
-                          ? NetworkImage(
-                        customer.image!,
-                      )
+                          (customer?.image != null &&
+                              customer!.image!.isNotEmpty)
+                          ? NetworkImage(customer.image!)
                           : null,
                       child:
-                      (customer?.image ==
-                          null ||
-                          customer!
-                              .image!
-                              .isEmpty)
+                          (customer?.image == null || customer!.image!.isEmpty)
                           ? const Icon(
-                        Icons.person,
-                        size: 24,
-                        color:
-                        Color(0xFF1E3A8A),
-                      )
+                              Icons.person,
+                              size: 24,
+                              color: Color(0xFF1E3A8A),
+                            )
                           : null,
                     ),
 
@@ -1263,63 +1095,44 @@ class _DashboardState extends State<Dashboard> {
                     // Name + Status + Phone
                     Expanded(
                       child: Column(
-                        crossAxisAlignment:
-                        CrossAxisAlignment
-                            .start,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            customer?.name ??
-                                'Unknown Customer',
-                            style:
-                            const TextStyle(
-                              color:
-                              Colors.white,
+                            customer?.name ?? 'Unknown Customer',
+                            style: const TextStyle(
+                              color: Colors.white,
                               fontSize: 15,
-                              fontWeight:
-                              FontWeight.bold,
+                              fontWeight: FontWeight.bold,
                             ),
                             maxLines: 1,
-                            overflow:
-                            TextOverflow.ellipsis,
+                            overflow: TextOverflow.ellipsis,
                           ),
 
-                          const SizedBox(
-                            height: 4,
-                          ),
+                          const SizedBox(height: 4),
 
                           Text(
                             "Status: ${status ?? '0'}",
-                            style:
-                            const TextStyle(
-                              color:
-                              Colors.white70,
+                            style: const TextStyle(
+                              color: Colors.white70,
                               fontSize: 11,
                             ),
                           ),
 
-                          const SizedBox(
-                            height: 5,
-                          ),
+                          const SizedBox(height: 5),
 
                           // ==================================================
                           // PHONE + COPY
                           // ==================================================
-
                           Row(
                             children: [
                               Expanded(
                                 child: Text(
-                                  customer?.phone ??
-                                      'No Contact',
-                                  style:
-                                  const TextStyle(
-                                    color:
-                                    Colors.white70,
+                                  customer?.phone ?? 'No Contact',
+                                  style: const TextStyle(
+                                    color: Colors.white70,
                                     fontSize: 11,
                                   ),
-                                  overflow:
-                                  TextOverflow
-                                      .ellipsis,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
 
@@ -1327,23 +1140,15 @@ class _DashboardState extends State<Dashboard> {
                                 GestureDetector(
                                   onTap: () {
                                     _copyToClipboard(
-                                      customer!
-                                          .phone,
+                                      customer!.phone,
                                       'Phone number',
                                     );
                                   },
-                                  child:
-                                  const Padding(
-                                    padding:
-                                    EdgeInsets
-                                        .only(
-                                      left: 5,
-                                    ),
+                                  child: const Padding(
+                                    padding: EdgeInsets.only(left: 5),
                                     child: Icon(
-                                      Icons
-                                          .copy_outlined,
-                                      color: Colors
-                                          .white70,
+                                      Icons.copy_outlined,
+                                      color: Colors.white70,
                                       size: 15,
                                     ),
                                   ),
@@ -1357,48 +1162,25 @@ class _DashboardState extends State<Dashboard> {
                     // ======================================================
                     // WHATSAPP BUTTON
                     // ======================================================
-
                     if (hasPhone)
                       Material(
-                        color:
-                        Colors.transparent,
+                        color: Colors.transparent,
                         child: InkWell(
-                          onTap: () =>
-                              _openWhatsApp(
-                                customer!.phone,
-                              ),
-                          borderRadius:
-                          BorderRadius
-                              .circular(14),
+                          onTap: () => _openWhatsApp(customer!.phone),
+                          borderRadius: BorderRadius.circular(14),
                           child: Container(
-                            padding:
-                            const EdgeInsets
-                                .symmetric(
+                            padding: const EdgeInsets.symmetric(
                               horizontal: 10,
                               vertical: 10,
                             ),
-                            decoration:
-                            BoxDecoration(
-                              color:
-                              const Color(
-                                0xFF25D366,
-                              ),
-                              borderRadius:
-                              BorderRadius
-                                  .circular(
-                                14,
-                              ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF25D366),
+                              borderRadius: BorderRadius.circular(14),
                             ),
                             child: const Column(
-                              mainAxisSize:
-                              MainAxisSize.min,
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  Icons.chat,
-                                  color:
-                                  Colors.white,
-                                  size: 16,
-                                ),
+                                Icon(Icons.chat, color: Colors.white, size: 16),
                                 SizedBox(height: 3),
                               ],
                             ),
@@ -1414,63 +1196,49 @@ class _DashboardState extends State<Dashboard> {
               // ============================================================
               // STATUS SECTION
               // ============================================================
-
               Container(
-                padding:
-                const EdgeInsets.symmetric(
+                padding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius:
-                  BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Row(
-                  mainAxisAlignment:
-                  MainAxisAlignment.spaceAround,
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
                     _buildStatusPill(
                       label: "Profee",
-                      statusText:
-                      profee ?? 'N/A',
-                      isTrue:
-                      isProfeeTrue,
-                      color: getStatusColor(
-                        isProfeeTrue,
-                      ),
+                      statusText: profee ?? 'N/A',
+                      isTrue: isProfeeTrue,
+                      color: getStatusColor(isProfeeTrue),
                     ),
 
                     Container(
                       height: 20,
                       width: 1,
-                      color:
-                      Colors.grey.shade200,
+                      color: Colors.grey.shade200,
                     ),
 
                     _buildStatusPill(
                       label: "CIB",
                       statusText: cib,
                       isTrue: isCibTrue,
-                      color: getStatusColor(
-                        isCibTrue,
-                      ),
+                      color: getStatusColor(isCibTrue),
                     ),
 
                     Container(
                       height: 20,
                       width: 1,
-                      color:
-                      Colors.grey.shade200,
+                      color: Colors.grey.shade200,
                     ),
 
                     _buildStatusPill(
                       label: "TCSA",
                       statusText: tcsa,
                       isTrue: isTcsaTrue,
-                      color: getStatusColor(
-                        isTcsaTrue,
-                      ),
+                      color: getStatusColor(isTcsaTrue),
                     ),
                   ],
                 ),
@@ -1495,31 +1263,19 @@ class _DashboardState extends State<Dashboard> {
     required Color color,
   }) {
     return Container(
-      padding:
-      const EdgeInsets.symmetric(
-        horizontal: 8,
-        vertical: 4,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: isTrue
-            ? Colors.green.shade50
-            : Colors.red.shade50,
-        borderRadius:
-        BorderRadius.circular(20),
+        color: isTrue ? Colors.green.shade50 : Colors.red.shade50,
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: isTrue
-              ? Colors.green.shade300
-              : Colors.red.shade300,
+          color: isTrue ? Colors.green.shade300 : Colors.red.shade300,
         ),
       ),
       child: Row(
-        mainAxisSize:
-        MainAxisSize.min,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            isTrue
-                ? Icons.check_circle_outline
-                : Icons.cancel_outlined,
+            isTrue ? Icons.check_circle_outline : Icons.cancel_outlined,
             size: 12,
             color: color,
           ),
@@ -1530,8 +1286,7 @@ class _DashboardState extends State<Dashboard> {
             "$label: $statusText",
             style: TextStyle(
               color: color,
-              fontWeight:
-              FontWeight.w600,
+              fontWeight: FontWeight.w600,
               fontSize: 10,
             ),
           ),
@@ -1552,26 +1307,20 @@ class _DashboardState extends State<Dashboard> {
     String? accountInfo,
   }) {
     return Container(
-      padding:
-      const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius:
-        BorderRadius.circular(16),
-        border: Border.all(
-          color: const Color(0xFFE2E8F0),
-        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
-        crossAxisAlignment:
-        CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             title,
             style: const TextStyle(
               fontSize: 12,
-              fontWeight:
-              FontWeight.bold,
+              fontWeight: FontWeight.bold,
               color: Color(0xFF64748B),
               letterSpacing: 0.5,
             ),
@@ -1583,13 +1332,11 @@ class _DashboardState extends State<Dashboard> {
             mainValue,
             style: const TextStyle(
               fontSize: 18,
-              fontWeight:
-              FontWeight.bold,
+              fontWeight: FontWeight.bold,
               color: Color(0xFF0F172A),
             ),
             maxLines: 1,
-            overflow:
-            TextOverflow.ellipsis,
+            overflow: TextOverflow.ellipsis,
           ),
 
           const SizedBox(height: 4),
@@ -1598,8 +1345,7 @@ class _DashboardState extends State<Dashboard> {
             subtitle,
             style: const TextStyle(
               fontSize: 14,
-              fontWeight:
-              FontWeight.w500,
+              fontWeight: FontWeight.w500,
               color: Color(0xFF2563EB),
             ),
           ),
@@ -1608,18 +1354,11 @@ class _DashboardState extends State<Dashboard> {
 
           if (progress != null)
             ClipRRect(
-              borderRadius:
-              BorderRadius.circular(4),
-              child:
-              LinearProgressIndicator(
-                value: progress > 1.0
-                    ? 1.0
-                    : progress,
-                backgroundColor:
-                const Color(0xFFE2E8F0),
-                valueColor:
-                const AlwaysStoppedAnimation<
-                    Color>(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: progress > 1.0 ? 1.0 : progress,
+                backgroundColor: const Color(0xFFE2E8F0),
+                valueColor: const AlwaysStoppedAnimation<Color>(
                   Color(0xFF2563EB),
                 ),
                 minHeight: 6,
@@ -1631,43 +1370,28 @@ class _DashboardState extends State<Dashboard> {
                 Expanded(
                   child: Text(
                     accountInfo,
-                    style:
-                    const TextStyle(
+                    style: const TextStyle(
                       fontSize: 13,
-                      color:
-                      Color(0xFF94A3B8),
+                      color: Color(0xFF94A3B8),
                     ),
-                    overflow:
-                    TextOverflow.ellipsis,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
 
                 IconButton(
                   onPressed: () {
-                    final account =
-                    accountInfo
-                        .replaceFirst(
-                      'Acc: ',
-                      '',
-                    );
+                    final account = accountInfo.replaceFirst('Acc: ', '');
 
-                    _copyToClipboard(
-                      account,
-                      'Account number',
-                    );
+                    _copyToClipboard(account, 'Account number');
                   },
                   icon: const Icon(
                     Icons.copy_outlined,
                     size: 18,
-                    color:
-                    Color(0xFF2563EB),
+                    color: Color(0xFF2563EB),
                   ),
-                  tooltip:
-                  'Copy account number',
-                  padding:
-                  EdgeInsets.zero,
-                  constraints:
-                  const BoxConstraints(),
+                  tooltip: 'Copy account number',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
                 ),
               ],
             ),
@@ -1689,50 +1413,33 @@ class _DashboardState extends State<Dashboard> {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius:
-        BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
-          padding:
-          const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 12,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [
               Container(
-                padding:
-                const EdgeInsets.all(10),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color:
-                  const Color(0xFFF1F5F9),
-                  borderRadius:
-                  BorderRadius.circular(12),
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(
-                  icon,
-                  color:
-                  const Color(0xFF2563EB),
-                  size: 20,
-                ),
+                child: Icon(icon, color: const Color(0xFF2563EB), size: 20),
               ),
 
               const SizedBox(width: 14),
 
               Expanded(
                 child: Column(
-                  crossAxisAlignment:
-                  CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       title,
-                      style:
-                      const TextStyle(
+                      style: const TextStyle(
                         fontSize: 14,
-                        fontWeight:
-                        FontWeight.bold,
-                        color:
-                        Color(0xFF0F172A),
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF0F172A),
                       ),
                     ),
 
@@ -1740,15 +1447,12 @@ class _DashboardState extends State<Dashboard> {
 
                     Text(
                       subtitle,
-                      style:
-                      const TextStyle(
+                      style: const TextStyle(
                         fontSize: 12,
-                        color:
-                        Color(0xFF64748B),
+                        color: Color(0xFF64748B),
                       ),
                       maxLines: 1,
-                      overflow:
-                      TextOverflow.ellipsis,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
@@ -1770,29 +1474,19 @@ class _DashboardState extends State<Dashboard> {
   // NORMAL ROW
   // ========================================================================
 
-  Widget _buildRow(
-      String label,
-      String? value,
-      ) {
+  Widget _buildRow(String label, String? value) {
     return Padding(
-      padding:
-      const EdgeInsets.symmetric(
-        vertical: 8.0,
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 8.0),
       child: Row(
-        crossAxisAlignment:
-        CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             flex: 2,
             child: Text(
               label,
-              style:
-              const TextStyle(
-                fontWeight:
-                FontWeight.w500,
-                color:
-                Color(0xFF64748B),
+              style: const TextStyle(
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF64748B),
                 fontSize: 13,
               ),
             ),
@@ -1802,12 +1496,9 @@ class _DashboardState extends State<Dashboard> {
             flex: 3,
             child: Text(
               value ?? 'N/A',
-              style:
-              const TextStyle(
-                fontWeight:
-                FontWeight.w600,
-                color:
-                Color(0xFF0F172A),
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF0F172A),
                 fontSize: 13,
               ),
             ),
@@ -1822,10 +1513,6 @@ class _DashboardState extends State<Dashboard> {
   // ========================================================================
 
   Widget _buildDivider() {
-    return const Divider(
-      color: Color(0xFFF1F5F9),
-      height: 1,
-      thickness: 1,
-    );
+    return const Divider(color: Color(0xFFF1F5F9), height: 1, thickness: 1);
   }
 }

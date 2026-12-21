@@ -243,7 +243,7 @@ class _FixState extends State<Fix> {
 
             const SizedBox(height: 16),
 
-            //  _buildStatusCard(),
+              _buildStatusCard(),
 
             const SizedBox(height: 16),
 
@@ -312,6 +312,8 @@ class _FixState extends State<Fix> {
               value:
               customer?.mdmInfo != null? "Available" : "Not Available"
           ),
+
+
         ],
       ),
     );
@@ -416,31 +418,44 @@ class _FixState extends State<Fix> {
             items: const [
               DropdownMenuItem(
                 value: '0',
-                child: Text('0'),
+                child: Text('0 - Pending'),
+              ),
+
+              DropdownMenuItem(
+                value: '7',
+                child: Text('7 - Loan Created'),
               ),
               DropdownMenuItem(
                 value: '11',
-                child: Text('11'),
-              ),
-              DropdownMenuItem(
-                value: '7',
-                child: Text('7'),
+                child: Text('11 - IMEI Inserted'),
               ),
               DropdownMenuItem(
                 value: '12',
-                child: Text('12'),
+                child: Text('12 - EMI Updated'),
               ),
               DropdownMenuItem(
                 value: '13',
-                child: Text('13'),
+                child: Text('13 - MDM Active'),
               ),
               DropdownMenuItem(
                 value: '14',
-                child: Text('14'),
+                child: Text('14 - Disbursed Infinia'),
+              ),
+              DropdownMenuItem(
+                value: '15',
+                child: Text('15 - Released'),
+              ),
+              DropdownMenuItem(
+                value: '16',
+                child: Text('16 - Locked'),
+              ),
+              DropdownMenuItem(
+                value: '17',
+                child: Text('17 - Unlocked'),
               ),
               DropdownMenuItem(
                 value: '10',
-                child: Text('10'),
+                child: Text('10 - Completed'),
               ),
             ],
 

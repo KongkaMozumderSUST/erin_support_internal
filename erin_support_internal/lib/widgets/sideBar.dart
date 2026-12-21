@@ -63,7 +63,7 @@ class _SideBarState extends State<SideBar> {
                 const SizedBox(width: 12),
 
                 const Text(
-                  'eRin Support',
+                  'eRin SupportDesk',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 18,
@@ -84,7 +84,7 @@ class _SideBarState extends State<SideBar> {
                 // DASHBOARD
                 _menuItem(
                   icon: Icons.dashboard_outlined,
-                  title: 'Dashboard',
+                  title: 'Customer Info',
                   index: 0,
                 ),
 
@@ -96,7 +96,11 @@ class _SideBarState extends State<SideBar> {
                 ),
 
                 // FIX
-                _menuItem(icon: Icons.build_outlined, title: 'Fix', index: 2),
+                _menuItem(
+                  icon: Icons.build_outlined,
+                  title: 'Actions',
+                  index: 2,
+                ),
 
                 const SizedBox(height: 10),
 
